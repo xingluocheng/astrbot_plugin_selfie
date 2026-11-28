@@ -15,7 +15,7 @@ from pathlib import Path
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.event.filter import EventMessageType
-from astrbot.api.message_components import Image, Plain, Video
+from astrbot.api.message_components import Image, Plain
 from astrbot.api.star import Context, Star, StarTools
 
 from . import comfy, judge
@@ -338,22 +338,12 @@ class SelfiePlugin(Star):
         if not umo:
             return
 
-        # 聊天里发的图：先落盘，后面判断/视频都能用
+        # 聊天里发的图：先落盘，判断时可以参考
         imgs: list[Path] = []
         try:
             imgs = await self._save_chat_images(event, umo)
         except Exception as exc:
             logger.debug(f"{TAG} 读聊天图片出错：{exc}")
-
-        # /视频 的追问：这里等 1/2 + 描述（必须在缓冲之前处理）
-        pending_key = f"video_pending:{umo}"
-        if self.state.data.get(pending_key):
-            logger.info(f"{TAG} 收到视频追问回复：{text[:30]}")
-            async for item in self._handle_video_answer(event, umo, text):
-                yield item
-            return
-        if text.strip()[:1] in ("1", "2") and len(text.strip()) <= 60:
-            logger.info(f"{TAG} 收到 1/2 但没有挂起的视频追问（umo={umo}）")
 
         # 缓冲里带上说话人，判断时才知道谁说了什么
         # 注意：这里必须在「自动判断开关」之前执行——关掉自动模式也要记聊天，
@@ -762,145 +752,6 @@ class SelfiePlugin(Star):
         yield event.image_result(str(path))
 
 
-    # ------------------------------------------------------------- 视频配音文本
-
-
-    # ------------------------------------------------------------- 视频
-
-
-    # ------------------------------------------------------------- 视频
-    VIDEO_ASK = (
-        "拍视频呀。要用上一张图当首帧，还是重新画一张？\n"
-        "回复 1 = 用上一张（本鲸最近拍的那张）\n"
-        "回复 2 = 重新画一张当首帧\n"
-        "后面可以顺手写动作和环境，比如「1 躺在床上慢慢揉，卧室暖灯」"
-    )
-
-    async def make_video(self, prompt: str, first_frame: Path) -> Path | None:
-        """把首帧和描述交给桥接，拿回 mp4。"""
-        import base64 as _b64
-        import urllib.request as _u
-        url = str(self._cfg("video_url", "http://127.0.0.1:8190/v1/videos") or "")
-        payload = {
-            "prompt": prompt,
-            "image": _b64.b64encode(first_frame.read_bytes()).decode("ascii"),
-            "duration": float(self._cfg("video_duration", 5) or 5),
-            "steps": int(self._cfg("video_steps", 8) or 8),
-            "width": int(self._cfg("video_width", 928) or 928),
-            "height": int(self._cfg("video_height", 544) or 544),
-        }
-        data = json.dumps(payload).encode()
-        req = _u.Request(url, data=data, headers={"Content-Type": "application/json"})
-        try:
-            with _u.urlopen(req, timeout=5400) as resp:
-                res = json.loads(resp.read().decode())
-        except Exception as exc:
-            logger.warning(f"{TAG} 视频请求失败：{exc}")
-            return None
-        path = res.get("path")
-        if not path or not Path(path).exists():
-            logger.warning(f"{TAG} 视频没有产出：{res}")
-            return None
-        return Path(path)
-
-    @filter.command("视频")
-    async def cmd_video(self, event: AstrMessageEvent):
-        """生成视频：先问用哪张首帧。"""
-        if not bool(self._cfg("video_enabled", True)):
-            yield event.plain_result("视频功能关着。")
-            return
-        umo = getattr(event, "unified_msg_origin", "") or ""
-        raw = self._raw_text(event)
-        requirement = raw.replace("/视频", "").strip()
-        logger.info(f"{TAG} cmd_video 收到原文：{raw[:60]} → 参数：{requirement[:50]}")
-
-        # 支持一步到位：/视频 1 描述  或  /视频 2 描述
-        head = requirement[:1]
-        if head in ("1", "2"):
-            rest = requirement[1:].strip(" ，,、:：")
-            self.state.data[f"video_pending:{umo}"] = {
-                "ts": time.time(), "requirement": rest,
-            }
-            logger.info(f"{TAG} 一步到位：{head} {rest[:40]}")
-            async for item in self._handle_video_answer(event, umo, requirement):
-                yield item
-            return
-
-        self.state.data[f"video_pending:{umo}"] = {
-            "ts": time.time(),
-            "requirement": requirement,
-        }
-        try:
-            self.state.save()
-        except Exception:
-            pass
-        logger.info(f"{TAG} 视频追问已挂起 umo={umo} 要求={requirement[:40]}")
-        yield event.plain_result(self.VIDEO_ASK)
-
-    async def _handle_video_answer(self, event: AstrMessageEvent, umo: str,
-                                   text: str) -> None:
-        key = f"video_pending:{umo}"
-        pending = self.state.data.get(key) or {}
-        if not pending:
-            return
-        if time.time() - float(pending.get("ts") or 0) > 300:
-            self.state.data.pop(key, None)
-            return
-
-        choice = text.strip()[:1]
-        if choice not in ("1", "2"):
-            return
-        rest = text.strip()[1:].strip(" ，,、:：")
-        requirement = rest or str(pending.get("requirement") or "")
-        if not requirement:
-            requirement = "same camera angle, subtle movement, breathing"
-        self.state.data.pop(key, None)
-
-        # 描述交给判断模型，让它自己补全成完整的视频提示词
-        try:
-            verdict = await self._judge(event, umo, owner_direct=True,
-                                        requirement=f"拍视频：{requirement}")
-        except Exception as exc:
-            logger.warning(f"{TAG} 视频提示词扩写失败，用原话：{exc}")
-            verdict = {}
-        video_prompt = str((verdict or {}).get("prompt") or "").strip() or requirement
-        if "same camera angle" not in video_prompt.lower():
-            video_prompt = f"{video_prompt}, same camera angle, steady framing, subtle motion"
-        logger.info(f"{TAG} 视频提示词：{video_prompt[:120]}")
-
-        yield event.plain_result("好，本鲸准备拍，等几分钟。")
-        async with self._lock(umo):
-            self.state.set_flag(umo, "busy")
-            try:
-                first = None
-                if choice == "1":
-                    chat = self.state.data.get(f"chat_image:{umo}") or {}
-                    chat_path = str(chat.get("path") or "")
-                    chat_ts = float(chat.get("ts") or 0)
-                    last = str(self.state.data.get("last_path", "") or "")
-                    last_ts = float(self.state.data.get("last_at") or 0)
-                    if chat_path and Path(chat_path).exists() and chat_ts >= last_ts:
-                        first = Path(chat_path)
-                        logger.info(f"{TAG} 首帧用聊天里发的那张：{first.name}")
-                    elif last and Path(last).exists():
-                        first = Path(last)
-                if first is None:
-                    first = await self.make_image(video_prompt, tag="vfirst")
-            except comfy.ComfyError as exc:
-                self.state.clear_flag(umo, "busy")
-                yield event.plain_result(f"首帧没出来：{exc}")
-                return
-            self.state.clear_flag(umo, "busy")
-
-        video = await self.make_video(video_prompt, first)
-        if not video:
-            yield event.plain_result("视频没生成出来，看看桥接日志。")
-            return
-        logger.info(f"{TAG} 视频已生成：{video}")
-        try:
-            yield event.chain_result([Video.fromFileSystem(str(video))])
-        except Exception:
-            yield event.plain_result(f"视频路径：{video}")
 
     @filter.command("自拍状态")
     async def cmd_status(self, event: AstrMessageEvent):
