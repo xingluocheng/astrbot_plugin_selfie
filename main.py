@@ -223,6 +223,32 @@ class SelfiePlugin(Star):
         low = (text or "").lower()
         return any(k in low for k in self.INSERT_KEYS)
 
+    # 换一次底模要 80~160 秒（6.6GB 权重卸载再加载），来回切太亏：
+    # 刚切到插入底模后的一段时间里，普通请求也继续用它，TTL 到了再回默认。
+    def _sticky_ckpt(self, ckpt: str) -> str:
+        try:
+            ttl = float(self._cfg("ckpt_sticky_minutes", 30) or 0)
+        except Exception:
+            ttl = 30.0
+        if ckpt:
+            return ckpt
+        if ttl <= 0:
+            return ""
+        cur = self.state.data.get("active_ckpt") or {}
+        name = str(cur.get("name") or "")
+        at = float(cur.get("at") or 0)
+        if name and (time.time() - at) < ttl * 60:
+            logger.info(f"{TAG} 底模还热着（{name}），这次不切回默认")
+            return name
+        return ""
+
+    def _remember_ckpt(self, ckpt: str) -> None:
+        self.state.data["active_ckpt"] = {
+            "name": ckpt or "",
+            "at": time.time(),
+        }
+        self.state.save()
+
     # ------------------------------------------------------------- 参考图保护
     FRAMING_WORDS = ("close-up on crotch", "closeup", "close-up", "cowboy shot",
                      "full body", "upper body", "from below", "from above",
@@ -321,6 +347,7 @@ class SelfiePlugin(Star):
             logger.info(f"{TAG} 收到聊天图片：{saved[-1].name}")
         return saved
 
+    # ------------------------------------------------------------- 鱼片
     @filter.event_message_type(EventMessageType.ALL)
     async def on_message(self, event: AstrMessageEvent):
         if not bool(self._cfg("enabled", True)):
@@ -513,6 +540,8 @@ class SelfiePlugin(Star):
                 logger.warning(f"{TAG} 读参考图失败，改回文生图：{exc}")
                 _ref_b64 = ""
 
+        ckpt = self._sticky_ckpt(ckpt)
+        _t0 = time.time()
         raw = await asyncio.to_thread(
             comfy.generate,
             str(self._cfg("bridge_url", "http://127.0.0.1:8190")),
@@ -527,6 +556,8 @@ class SelfiePlugin(Star):
             ckpt,
             neg_extra,
         )
+        self._remember_ckpt(ckpt)
+        logger.info(f"{TAG} 出图完成 {time.time() - _t0:.1f}s（底模 {ckpt or '默认'}）")
         path = comfy.save(raw, self.image_dir, tag=tag)
 
         # 成人向的另外存一份到桌面「鱼片」，方便主人自己翻
@@ -605,6 +636,84 @@ class SelfiePlugin(Star):
         if not path:
             return "配图失败，这次说说只发文字。"
         return f"配图已生成：{path}"
+
+    # ------------------------------------------------------------- 鱼片箱
+    def _fish_dir(self) -> Path:
+        raw = str(self._cfg("nsfw_dir", "") or "").strip()
+        if not raw:
+            raw = str(Path.home() / "Desktop" / "鱼片")
+        return Path(raw).expanduser()
+
+    def _fish_files(self, keyword: str = "") -> list[Path]:
+        root = self._fish_dir()
+        if not root.is_dir():
+            return []
+        exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+        files = [p for p in root.iterdir() if p.is_file() and p.suffix.lower() in exts]
+        kw = (keyword or "").strip().lower()
+        if kw:
+            hit = [p for p in files if kw in p.name.lower()]
+            if hit:
+                files = hit
+        return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
+
+    def _fish_pick(self, count: int = 1, keyword: str = "", newest: bool = False) -> list[Path]:
+        files = self._fish_files(keyword)
+        if not files:
+            return []
+        count = max(1, min(int(count or 1), 9))
+        if newest:
+            return files[:count]
+        pool = files[:200]
+        return random.sample(pool, min(count, len(pool)))
+
+    async def _fish_send(self, event: AstrMessageEvent, paths: list[Path]) -> None:
+        umo = getattr(event, "unified_msg_origin", "") or ""
+        self._our_images.setdefault(umo, set()).update(p.name for p in paths)
+
+    @filter.command("鱼片")
+    async def cmd_fish(self, event: AstrMessageEvent):
+        """从鱼片文件夹里挑图发出来：/鱼片 /鱼片 3 /鱼片 连裤袜"""
+        raw = self._raw_text(event).replace("/鱼片", "").replace("鱼片", "").strip()
+        count, keyword = 1, raw
+        if raw and raw.split()[0].isdigit():
+            count = int(raw.split()[0])
+            keyword = raw[len(raw.split()[0]):].strip()
+        paths = self._fish_pick(count=count, keyword=keyword, newest=bool(count > 1))
+        if not paths:
+            yield event.plain_result("鱼片里没翻到，可能名字不对。")
+            return
+        await self._fish_send(event, paths)
+        for p in paths:
+            yield event.image_result(str(p))
+
+    @filter.llm_tool(name="selfie_send_fish_pic")
+    async def tool_send_fish(self, event: AstrMessageEvent, count: int = 3,
+                             keyword: str = "", newest: bool = True) -> str:
+        """把以前拍的成人照片发给主人。
+
+        主人提到鱼片、图库、以前的照片、「上次那张」，或者让你打开桌面上的鱼片文件夹、
+        从里面挑图发过来，都用这个。张数自己按语境定：他说「几张」就给三张左右，
+        说「一张」就给一张，没说就三张。别说自己看不到文件夹、也别说让他自己去翻。
+
+        Args:
+            count(number): 发几张，1-9，默认 3
+            keyword(string): 想按文件名里的字筛，比如「连裤袜」「自慰」，留空就挑最新的
+            newest(boolean): 是否优先最新的，默认 true
+        """
+        paths = self._fish_pick(count=count, keyword=keyword, newest=newest)
+        if not paths:
+            return "鱼片里没有符合条件的图，换个说法或者不加关键词再试。"
+        await self._fish_send(event, paths)
+        umo = getattr(event, "unified_msg_origin", "") or ""
+        chain = [Image.fromFileSystem(str(p)) for p in paths]
+        try:
+            from astrbot.api.event import MessageChain
+            await self.context.send_message(umo, MessageChain(chain))
+            return f"已发出 {len(paths)} 张鱼片：{', '.join(p.name for p in paths)}"
+        except Exception as exc:
+            logger.warning(f"{TAG} 发鱼片失败：{exc}")
+            return f"图找到了但没发出去：{type(exc).__name__} {exc}"
 
     # ------------------------------------------------------------- 指令
     @filter.command("自拍")
@@ -774,7 +883,8 @@ class SelfiePlugin(Star):
             "【自拍插件】\n"
             "/自拍　　　让她现在拍一张\n"
             "/自拍状态　看档位、权重、冷却、累计张数\n"
-            "/自拍帮助　这条\n\n"
+            "/鱼片　　　从鱼片文件夹发旧图（说人话也行：打开鱼片文件夹发几张）\n"
+            "全部指令看 /help\n\n"
             "平时不用指令：聊到有意思的画面，她自己会决定拍一张。"
         )
 
