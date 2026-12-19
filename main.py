@@ -231,6 +231,15 @@ class SelfiePlugin(Star):
     POV_KEYS = ("第一视角", "第一人称", "男人视角", "男视角", "pov", "male pov")
     POV_TAGS = "pov, male pov, from below, looking down"
 
+    # 「后入」类请求：补背面被进入的 tag，免得只画妹子背影或侧面抱在一起
+    BEHIND_KEYS = ("后入", "后入式", "从后面", "从背后", "背后", "后面进", "后面插",
+                   "趴在", "跪趴", "狗爬", "doggy", "from behind", "behind", "rear entry")
+    BEHIND_TAGS = ("from behind, doggy style, on all fours, bent over, ass up, "
+                   "back view, looking back, man behind her, penis in pussy from behind, "
+                   "rear penetration, hips gripped, pantyhose pulled down around thighs")
+    BEHIND_NEG = ("solo, no male, no penis, face to face, sitting, standing, "
+                  "censored, mosaic, panel split, comic")
+
     def _needs_insert_model(self, text: str) -> bool:
         low = (text or "").lower()
         return any(k in low for k in self.INSERT_KEYS)
@@ -239,12 +248,18 @@ class SelfiePlugin(Star):
         low = (text or "").lower()
         return any(k in low for k in self.MAN_KEYS)
 
+    def _wants_behind(self, text: str) -> bool:
+        low = (text or "").lower()
+        return any(k in low for k in self.BEHIND_KEYS)
+
     def _man_prompt(self, prompt: str, requirement: str) -> str:
-        """补双人 tag，第一视角再加 pov tag。"""
+        """补双人 tag，第一视角再加 pov tag，后入再加后入 tag。"""
         add = self.MAN_TAGS
         low = (requirement or "").lower()
         if any(k in low for k in self.POV_KEYS):
             add = f"{self.POV_TAGS}, {add}"
+        if any(k in low for k in self.BEHIND_KEYS):
+            add = f"{self.BEHIND_TAGS}, {add}"
         if "1boy" not in prompt.lower():
             prompt = f"{prompt}, {add}"
         return prompt
@@ -820,12 +835,13 @@ class SelfiePlugin(Star):
                 # 只有明确要玩具/插入时才用参考图库；普通的潮吹、自慰不用
                 if ref_path is None and self._nsfw_on() and self._cfg("ref_use", False) \
                         and self._needs_insert_model(requirement) \
-                        and not self._wants_man(requirement):
+                        and not self._wants_man(requirement) \
+                        and not self._wants_behind(requirement):
                     ref_path = self._pick_reference(requirement)
                     denoise = float(self._cfg("ref_denoise", 0.55) or 0.55)
 
                 # 从聊天里认出当前场景；但主人明确点了动作时，场景不许覆盖动作
-                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + self.MAN_KEYS + (
+                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + self.MAN_KEYS + self.BEHIND_KEYS + (
                     "高潮", "潮吹", "裸", "没穿", "全裸", "脱", "露", "做爱", "口交",
                 )
                 has_action = any(k in (requirement or "").lower() for k in action_keys)
@@ -859,14 +875,19 @@ class SelfiePlugin(Star):
                     logger.info(f"{TAG} 主人说不要自慰 → 手放好，不加手指 tag")
                     prompt = f"{prompt}, hands on lap, arms at sides"
                     neg_extra = "hand between legs, fingering, masturbation, pussy juice"
-                elif self._wants_man(requirement) or self._wants_man(prompt):
-                    # 加一个男人：强制双人 tag + hassaku 底模 + 禁参考图
+                elif self._wants_man(requirement) or self._wants_man(prompt) \
+                        or self._wants_behind(requirement) or self._wants_behind(prompt):
+                    # 加一个男人 / 后入：强制双人 tag + hassaku 底模 + 禁参考图
                     ckpt = str(self._cfg("insert_checkpoint", "") or "")
                     prompt = self._man_prompt(prompt, requirement)
                     neg_extra = (neg_extra + ", " + self.MAN_NEG).strip(", ")
+                    if self._wants_behind(requirement) or self._wants_behind(prompt):
+                        neg_extra = (neg_extra + ", " + self.BEHIND_NEG).strip(", ")
+                        logger.info(f"{TAG} 后入，补背面 tag，底模 {ckpt or '默认'}")
+                    else:
+                        logger.info(f"{TAG} 要加男人，补双人 tag，底模 {ckpt or '默认'}")
                     ref_path = None
                     denoise = 0.0
-                    logger.info(f"{TAG} 要加男人，补双人 tag，底模 {ckpt or '默认'}")
                 elif any(k in low_req for k in self.FINGER_KEYS):
                     finger = "hand between own legs, fingering, fingers inside pussy, masturbation"
                     if "fingering" not in prompt.lower():
