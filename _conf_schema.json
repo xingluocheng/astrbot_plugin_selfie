@@ -17,6 +17,12 @@
     "default": "hassakuXLIllustrious_v22.safetensors",
     "hint": "提到假鸡巴/插入/骑乘时自动切到这个底模；日常图片仍用 Illustrious。留空则不切换。"
   },
+  "ckpt_sticky_minutes": {
+    "description": "插入底模沿用多久（分钟）",
+    "type": "int",
+    "default": 30,
+    "hint": "换一次底模要几十秒到两分钟。切到插入底模后的这段时间里，普通请求也继续用它，避免来回切；0 表示关掉这个粘滞。"
+  },
   "nsfw_reject_text": {
     "description": "关掉成人向后的回复",
     "type": "string",
