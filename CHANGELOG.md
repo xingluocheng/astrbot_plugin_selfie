@@ -9,6 +9,7 @@
 - 现象：说「被男人操」「加一个男人」这类话时，底模只画出一个妹子，男人被吞掉了。
 - 修法：只要要求里出现男人/男生/男友/双人/1boy/male 之类，就自动补 `1boy, 1girl, two people, penis, penetration, penis in pussy, vaginal, male body visible`，负面加 `solo, 1girl only, no male, no penis, censored, mosaic, multiple views, panel split, comic`，并强制走 hassaku 底模、不用参考图（参考图会压成单人构图）。
 - 说了第一视角 / POV 的，再补 `pov, male pov, from below, looking down`。
+- 说「后入」的，另补 `from behind, doggy style, on all fours, bent over, ass up, back view, looking back, man behind her, penis in pussy from behind, rear penetration, hips gripped, pantyhose pulled down around thighs`，负面加 `face to face, sitting, standing, solo, no male, no penis, censored, mosaic, panel split, comic`。
 - 版本号不动，仍为 1.1.7。
 
 ### 优化：底模不再来回切
