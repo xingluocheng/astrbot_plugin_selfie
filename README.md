@@ -119,6 +119,8 @@ https://github.com/xingluocheng/astrbot_plugin_selfie
 | `size` | `832x1152` | 出图尺寸，竖图最像手机自拍 |
 | `steps` | 28 | 采样步数，20~32 |
 | `cfg` | 5.5 | Illustrious 系底模建议 5~6，高了发僵 |
+| `insert_checkpoint` | hassakuXLIllustrious_v22 | 插入类内容换用的底模，留空就不切换 |
+| `ckpt_sticky_minutes` | 30 | 切入插入底模后沿用多久再切回默认；换底模一次要 80~160 秒，设 0 关掉粘滞 |
 | `selfie_check_every` | 10 | 每多少条消息判断一次 |
 | `cooldown_minutes` | 30 | 两次生成的最小间隔 |
 | `send_probability` | 0.8 | 判断成立后真的发的概率 |
