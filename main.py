@@ -219,9 +219,35 @@ class SelfiePlugin(Star):
                    "抽插", "dildo", "penetration", "insert")
     FINGER_KEYS = ("自慰", "用手", "手指", "抠", "揉", "masturbat", "fingering")
 
+    # 「加一个男人」类请求：SDXL 默认只画一个妹子，必须补双人 tag，
+    # 否则男人会被吞掉、只剩她一个人在镜头里。
+    MAN_KEYS = ("男人", "男生", "男的", "男性", "男友", "男朋友", "老公", "双人",
+                "两个人", "两人", "有人", "小哥哥", "男伴", "男优", "1boy", "1man",
+                "male", "guy", "boyfriend", "husband", "partner")
+    MAN_TAGS = ("1boy, 1girl, two people, penis, erect penis, penetration, "
+                "penis in pussy, vaginal, male body visible")
+    MAN_NEG = ("solo, 1girl only, no male, no penis, censored, mosaic, "
+               "multiple views, panel split, comic, text")
+    POV_KEYS = ("第一视角", "第一人称", "男人视角", "男视角", "pov", "male pov")
+    POV_TAGS = "pov, male pov, from below, looking down"
+
     def _needs_insert_model(self, text: str) -> bool:
         low = (text or "").lower()
         return any(k in low for k in self.INSERT_KEYS)
+
+    def _wants_man(self, text: str) -> bool:
+        low = (text or "").lower()
+        return any(k in low for k in self.MAN_KEYS)
+
+    def _man_prompt(self, prompt: str, requirement: str) -> str:
+        """补双人 tag，第一视角再加 pov tag。"""
+        add = self.MAN_TAGS
+        low = (requirement or "").lower()
+        if any(k in low for k in self.POV_KEYS):
+            add = f"{self.POV_TAGS}, {add}"
+        if "1boy" not in prompt.lower():
+            prompt = f"{prompt}, {add}"
+        return prompt
 
     # 换一次底模要 80~160 秒（6.6GB 权重卸载再加载），来回切太亏：
     # 刚切到插入底模后的一段时间里，普通请求也继续用它，TTL 到了再回默认。
@@ -510,7 +536,7 @@ class SelfiePlugin(Star):
             # 玩具标签只在主人确实要玩具时才加
             toy_words = ("假鸡巴", "假阳具", "玩具", "肉棒", "按摩棒", "跳蛋",
                          "插入", "插进", "dildo", "vibrator", "sex toy", "penetration")
-            if any(w in low for w in toy_words):
+            if any(w in low for w in toy_words) and "1boy" not in low:
                 toy = str(self._cfg("toy_tags", "") or "").strip()
                 if toy:
                     prompt = f"{prompt}, {toy}"
@@ -793,12 +819,13 @@ class SelfiePlugin(Star):
                 # 成人向且开了「先用参考图」→ 用参考图库里的构图
                 # 只有明确要玩具/插入时才用参考图库；普通的潮吹、自慰不用
                 if ref_path is None and self._nsfw_on() and self._cfg("ref_use", False) \
-                        and self._needs_insert_model(requirement):
+                        and self._needs_insert_model(requirement) \
+                        and not self._wants_man(requirement):
                     ref_path = self._pick_reference(requirement)
                     denoise = float(self._cfg("ref_denoise", 0.55) or 0.55)
 
                 # 从聊天里认出当前场景；但主人明确点了动作时，场景不许覆盖动作
-                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + (
+                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + self.MAN_KEYS + (
                     "高潮", "潮吹", "裸", "没穿", "全裸", "脱", "露", "做爱", "口交",
                 )
                 has_action = any(k in (requirement or "").lower() for k in action_keys)
@@ -832,6 +859,14 @@ class SelfiePlugin(Star):
                     logger.info(f"{TAG} 主人说不要自慰 → 手放好，不加手指 tag")
                     prompt = f"{prompt}, hands on lap, arms at sides"
                     neg_extra = "hand between legs, fingering, masturbation, pussy juice"
+                elif self._wants_man(requirement) or self._wants_man(prompt):
+                    # 加一个男人：强制双人 tag + hassaku 底模 + 禁参考图
+                    ckpt = str(self._cfg("insert_checkpoint", "") or "")
+                    prompt = self._man_prompt(prompt, requirement)
+                    neg_extra = (neg_extra + ", " + self.MAN_NEG).strip(", ")
+                    ref_path = None
+                    denoise = 0.0
+                    logger.info(f"{TAG} 要加男人，补双人 tag，底模 {ckpt or '默认'}")
                 elif any(k in low_req for k in self.FINGER_KEYS):
                     finger = "hand between own legs, fingering, fingers inside pussy, masturbation"
                     if "fingering" not in prompt.lower():
