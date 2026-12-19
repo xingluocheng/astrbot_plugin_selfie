@@ -4,6 +4,13 @@
 
 ## 1.1.7 — 2026-12-19
 
+### 新增：要「加一个男人」时自动补双人 tag
+
+- 现象：说「被男人操」「加一个男人」这类话时，底模只画出一个妹子，男人被吞掉了。
+- 修法：只要要求里出现男人/男生/男友/双人/1boy/male 之类，就自动补 `1boy, 1girl, two people, penis, penetration, penis in pussy, vaginal, male body visible`，负面加 `solo, 1girl only, no male, no penis, censored, mosaic, multiple views, panel split, comic`，并强制走 hassaku 底模、不用参考图（参考图会压成单人构图）。
+- 说了第一视角 / POV 的，再补 `pov, male pov, from below, looking down`。
+- 版本号不动，仍为 1.1.7。
+
 ### 优化：底模不再来回切
 
 - 实测：本机从 Illustrious 切到 hassaku 要 82~158 秒，换回来还要 80 多秒。原因就是 6.6GB 权重整块卸载再加载，切一次亏一次。
