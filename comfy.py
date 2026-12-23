@@ -33,6 +33,10 @@ def generate(
     cfg: float = 5.5,
     model: str = "dafeiyu",
     strength: float = 0.0,
+    ref_b64: str = "",
+    denoise: float = 0.45,
+    ckpt: str = "",
+    neg_extra: str = "",
     timeout: int = 600,
 ) -> bytes:
     """向桥接发一次请求，返回 PNG 字节。"""
@@ -50,6 +54,13 @@ def generate(
     }
     if strength > 0:
         payload["lora_strength"] = float(strength)
+    if ckpt:
+        payload["checkpoint"] = ckpt
+    if neg_extra:
+        payload["negative_prompt"] = neg_extra
+    if ref_b64:
+        payload["reference_image"] = ref_b64
+        payload["denoise"] = float(denoise)
 
     started = time.time()
     try:
