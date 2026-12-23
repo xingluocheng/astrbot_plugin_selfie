@@ -32,7 +32,36 @@ AstrBot 插件。日常对话里让她自己判断「这轮值不值得拍张照
 4. 桥接支持按档位取权重  请求里带 lora_step / lora_strength 即可
 ```
 
-桥接不是本插件的一部分。最简的验证方式：
+### 出图环境怎么装（ComfyUI + 模型 + 链接）
+
+**1. 装 ComfyUI（出图引擎，跑在 8188）**
+
+| 方式 | 地址 | 说明 |
+|---|---|---|
+| 便携版（推荐） | https://github.com/Comfy-Org/ComfyUI/releases | 找 `ComfyUI_windows_portable_nvidia.7z`，解压后双击 `run_nvidia_gpu.bat`，默认端口 8188 |
+| 源码版 | https://github.com/comfyanonymous/ComfyUI | `pip install -r requirements.txt` 后 `python main.py` |
+| 国内镜像 | https://gitee.com/mirrors/comfyanonymous/ComfyUI | GitHub 慢时的替代 |
+
+**2. 下载底模（放进 `ComfyUI/models/checkpoints/`）**
+
+| 用途 | 文件名（必须是这个） | 下载 | 大小 |
+|---|---|---|---|
+| 日常出图（默认底模） | `Illustrious-XL-v1.1.safetensors` | https://huggingface.co/OnomaAIResearch/Illustrious-XL-v1.1 · 镜像 https://hf-mirror.com/OnomaAIResearch/Illustrious-XL-v1.1 | 6.6 GB |
+| 插入类内容自动切用 | `hassakuXLIllustrious_v22.safetensors` | https://huggingface.co/John6666/hassaku-xl-illustrious-v22-sdxl · 原帖 https://civitai.com/models/1839084 | 6.6 GB |
+
+- SDXL 检查点自带 VAE 和 CLIP，**不用另下**。
+- hassaku 从仓库下下来文件名可能不一样，**改成上表的名字**（或改配置项 `insert_checkpoint` 对上即可）。
+- 硬盘留 20 GB 以上；8 GB 显存能跑 `832x1152`。
+
+**3. 放她的 LoRA（放进 `ComfyUI/models/loras/dafeiyu_il4/`）**
+
+- 文件名 `dafeiyu_il4.safetensors`，档位文件 `dafeiyu_il4-000012.safetensors`（第 12 档），桥接按 `lora_step` 从这目录里取。
+- 这是自己训练的 LoRA，没有公开下载。没有的话先用任意一个角色 LoRA 顶上，把 `bridge_url` 那头的常量改名就行。
+- 想自己训：https://github.com/kohya-ss/sd-scripts （SDXL LoRA，8GB 显卡参数见插件作者的 `skills/sdxl-lora-8gb.md`）
+
+**4. 桥接（包成 OpenAI 兼容接口，默认 8190）**
+
+桥接不是本插件的一部分。它只要满足：`POST /v1/images/generations` 收 `prompt / size / steps / cfg / lora_step / lora_strength / checkpoint`，回 `b64_json`。最简的验证方式：
 
 ```bash
 curl -X POST http://127.0.0.1:8190/v1/images/generations \
