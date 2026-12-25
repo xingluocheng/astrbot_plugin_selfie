@@ -1,4 +1,4 @@
-{
+﻿{
   "enabled": {
     "description": "总开关",
     "type": "bool",
@@ -8,13 +8,13 @@
   "nsfw_enabled": {
     "description": "★ 允许生成成人向照片",
     "type": "bool",
-    "default": true,
+    "default": false,
     "hint": "关掉后只拍正常照片：露骨要求会被拒绝，解剖标签也不会加。"
   },
   "insert_checkpoint": {
     "description": "★ 插入类内容用的底模",
     "type": "string",
-    "default": "hassakuXLIllustrious_v22.safetensors",
+    "default": "",
     "hint": "提到假鸡巴/插入/骑乘时自动切到这个底模；日常图片仍用 Illustrious。留空则不切换。"
   },
   "ckpt_sticky_minutes": {
@@ -32,7 +32,7 @@
   "nsfw_dir": {
     "description": "成人向图片另存目录",
     "type": "string",
-    "default": "C:\\Users\\xingluo\\Desktop\\鱼片",
+    "default": "",
     "hint": "生成成人向图片时额外复制一份到这里；留空则只存插件目录。"
   },
   "ref_use": {
