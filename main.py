@@ -350,7 +350,7 @@ class SelfiePlugin(Star):
         return any(k in low for k in self.NSFW_KEYS)
 
     def _nsfw_on(self) -> bool:
-        return bool(self._cfg("nsfw_enabled", True))
+        return bool(self._cfg("nsfw_enabled", False))
 
     # ------------------------------------------------------------- 观察
 
@@ -604,8 +604,9 @@ class SelfiePlugin(Star):
         # 成人向的另外存一份到桌面「鱼片」，方便主人自己翻
         if self._nsfw_on() and self._is_nsfw_request(prompt):
             try:
-                out_dir = Path(str(self._cfg("nsfw_dir", "") or "")).expanduser()
-                if str(out_dir):
+                raw_dir = str(self._cfg("nsfw_dir", "") or "").strip()
+                if raw_dir:
+                    out_dir = Path(raw_dir).expanduser()
                     out_dir.mkdir(parents=True, exist_ok=True)
                     import shutil as _sh
                     _sh.copy2(path, out_dir / path.name)
@@ -682,7 +683,7 @@ class SelfiePlugin(Star):
     def _fish_dir(self) -> Path:
         raw = str(self._cfg("nsfw_dir", "") or "").strip()
         if not raw:
-            raw = str(Path.home() / "Desktop" / "鱼片")
+            return self.data_dir / "鱼片"
         return Path(raw).expanduser()
 
     def _fish_files(self, keyword: str = "") -> list[Path]:
