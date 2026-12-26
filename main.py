@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import re
 import time
 from pathlib import Path
 
@@ -38,6 +39,11 @@ class SelfiePlugin(Star):
         self._our_images: dict[str, set[str]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         logger.info(f"{TAG} 已加载，第 {self._cfg('lora_step', 12)} 档 / 权重 {self._cfg('lora_strength', 0.7)}")
+
+    async def initialize(self):
+        from .siblings import notice_once
+
+        notice_once(self.context)
 
     # ------------------------------------------------------------- 配置
     def _raw_text(self, event) -> str:
@@ -201,17 +207,33 @@ class SelfiePlugin(Star):
         return any(k in low for k in cls.SELFIE_KEYS)
 
     # ------------------------------------------------------------- 否定识别
-    NEG_WORDS = ("不要", "别", "不用", "不许", "不许", "禁止", "不准", "勿")
+    NEG_WORDS = ("不要", "别", "不用", "不许", "禁止", "不准", "勿", "没有")
+    NEG_WORDS_EN = ("no", "not", "without", "dont", "don't")
+
+    @classmethod
+    def _head_negated(cls, low: str, pos: int) -> bool:
+        head = low[max(0, pos - 8):pos]
+        if any(w in head for w in cls.NEG_WORDS):
+            return True
+        return any(
+            re.search(r"(?<![a-z])" + w + r"(?![a-z])", head)
+            for w in cls.NEG_WORDS_EN
+        )
 
     @classmethod
     def _is_negated(cls, text: str, keyword: str) -> bool:
         """判断 text 里的 keyword 前面是不是跟着否定词。"""
         low = (text or "").lower()
-        idx = low.find(keyword.lower())
+        kw = keyword.lower()
+        if kw.isascii():
+            m = re.search(r"(?<![a-z0-9])" + re.escape(kw) + r"(?![a-z0-9])", low)
+            if not m:
+                return False
+            return cls._head_negated(low, m.start())
+        idx = low.find(kw)
         if idx < 0:
             return False
-        head = low[max(0, idx - 6):idx]
-        return any(w in head for w in cls.NEG_WORDS)
+        return cls._head_negated(low, idx)
 
     # ------------------------------------------------------------- 底模路由
     # 只有「玩具 / 插入」才换底模；用手自慰继续走 Illustrious
@@ -222,8 +244,9 @@ class SelfiePlugin(Star):
     # 「加一个男人」类请求：SDXL 默认只画一个妹子，必须补双人 tag，
     # 否则男人会被吞掉、只剩她一个人在镜头里。
     MAN_KEYS = ("男人", "男生", "男的", "男性", "男友", "男朋友", "老公", "双人",
-                "两个人", "两人", "有人", "小哥哥", "男伴", "男优", "1boy", "1man",
-                "male", "guy", "boyfriend", "husband", "partner")
+                "两个人", "两人", "小哥哥", "男伴", "男优", "1boy", "1man",
+                "man", "men", "male", "guy", "boy", "boyfriend", "husband",
+                "partner", "two people", "two guys")
     MAN_TAGS = ("1boy, 1girl, two people, penis, erect penis, penetration, "
                 "penis in pussy, vaginal, male body visible")
     MAN_NEG = ("solo, 1girl only, no male, no penis, censored, mosaic, "
@@ -233,7 +256,8 @@ class SelfiePlugin(Star):
 
     # 「后入」类请求：补背面被进入的 tag，免得只画妹子背影或侧面抱在一起
     BEHIND_KEYS = ("后入", "后入式", "从后面", "从背后", "背后", "后面进", "后面插",
-                   "趴在", "跪趴", "狗爬", "doggy", "from behind", "behind", "rear entry")
+                   "跪趴", "狗爬", "doggy", "doggy style", "from behind",
+                   "behind her", "rear entry")
     BEHIND_TAGS = ("from behind, doggy style, on all fours, bent over, ass up, "
                    "back view, looking back, man behind her, penis in pussy from behind, "
                    "rear penetration, hips gripped, pantyhose pulled down around thighs")
@@ -244,21 +268,36 @@ class SelfiePlugin(Star):
         low = (text or "").lower()
         return any(k in low for k in self.INSERT_KEYS)
 
-    def _wants_man(self, text: str) -> bool:
+    @staticmethod
+    def _hit_key(low: str, key: str) -> bool:
+        """英文键按词边界匹配：woman / female / behind 不会误中 man / male。"""
+        if not key.isascii():
+            return key in low
+        pat = r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])"
+        return re.search(pat, low) is not None
+
+    def _hit_keys(self, text: str, keys) -> bool:
         low = (text or "").lower()
-        return any(k in low for k in self.MAN_KEYS)
+        for k in keys:
+            if not self._hit_key(low, k):
+                continue
+            if self._is_negated(low, k):
+                continue
+            return True
+        return False
+
+    def _wants_man(self, text: str) -> bool:
+        return self._hit_keys(text, self.MAN_KEYS)
 
     def _wants_behind(self, text: str) -> bool:
-        low = (text or "").lower()
-        return any(k in low for k in self.BEHIND_KEYS)
+        return self._hit_keys(text, self.BEHIND_KEYS)
 
     def _man_prompt(self, prompt: str, requirement: str) -> str:
         """补双人 tag，第一视角再加 pov tag，后入再加后入 tag。"""
         add = self.MAN_TAGS
-        low = (requirement or "").lower()
-        if any(k in low for k in self.POV_KEYS):
+        if self._hit_keys(requirement, self.POV_KEYS):
             add = f"{self.POV_TAGS}, {add}"
-        if any(k in low for k in self.BEHIND_KEYS):
+        if self._wants_behind(requirement):
             add = f"{self.BEHIND_TAGS}, {add}"
         if "1boy" not in prompt.lower():
             prompt = f"{prompt}, {add}"
@@ -842,10 +881,11 @@ class SelfiePlugin(Star):
                     denoise = float(self._cfg("ref_denoise", 0.55) or 0.55)
 
                 # 从聊天里认出当前场景；但主人明确点了动作时，场景不许覆盖动作
-                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + self.MAN_KEYS + self.BEHIND_KEYS + (
+                action_keys = self.FINGER_KEYS + self.INSERT_KEYS + (
                     "高潮", "潮吹", "裸", "没穿", "全裸", "脱", "露", "做爱", "口交",
                 )
-                has_action = any(k in (requirement or "").lower() for k in action_keys)
+                has_action = any(k in (requirement or "").lower() for k in action_keys) \
+                    or self._wants_man(requirement) or self._wants_behind(requirement)
                 if not has_action:
                     scene = self._scene_hint(umo)
                     if scene and scene.split(",")[0].strip().lower() not in prompt.lower():
@@ -876,13 +916,12 @@ class SelfiePlugin(Star):
                     logger.info(f"{TAG} 主人说不要自慰 → 手放好，不加手指 tag")
                     prompt = f"{prompt}, hands on lap, arms at sides"
                     neg_extra = "hand between legs, fingering, masturbation, pussy juice"
-                elif self._wants_man(requirement) or self._wants_man(prompt) \
-                        or self._wants_behind(requirement) or self._wants_behind(prompt):
+                elif self._wants_man(requirement) or self._wants_behind(requirement):
                     # 加一个男人 / 后入：强制双人 tag + hassaku 底模 + 禁参考图
                     ckpt = str(self._cfg("insert_checkpoint", "") or "")
                     prompt = self._man_prompt(prompt, requirement)
                     neg_extra = (neg_extra + ", " + self.MAN_NEG).strip(", ")
-                    if self._wants_behind(requirement) or self._wants_behind(prompt):
+                    if self._wants_behind(requirement):
                         neg_extra = (neg_extra + ", " + self.BEHIND_NEG).strip(", ")
                         logger.info(f"{TAG} 后入，补背面 tag，底模 {ckpt or '默认'}")
                     else:
