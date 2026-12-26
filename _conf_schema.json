@@ -1,8 +1,8 @@
-﻿{
+{
   "enabled": {
     "description": "总开关",
     "type": "bool",
-    "default": true,
+    "default": false,
     "hint": "关掉后完全不生图，指令也不生效。"
   },
   "nsfw_enabled": {
@@ -134,13 +134,13 @@
   "suppress_sticker": {
     "description": "生图后不发表情包",
     "type": "bool",
-    "default": true,
+    "default": false,
     "hint": "同一轮已经发了图，就把表情包去掉，免得一图一包刷屏。"
   },
   "qzone_attach": {
     "description": "允许空间说说附带生成的图片",
     "type": "bool",
-    "default": true,
+    "default": false,
     "hint": "关掉后空间只用表情包。开启后由主人点单时自己决定要不要图、要什么图。"
   },
   "notify_owner": {
