@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import random
 import re
 import time
@@ -644,8 +645,12 @@ class SelfiePlugin(Star):
         if self._nsfw_on() and self._is_nsfw_request(prompt):
             try:
                 raw_dir = str(self._cfg("nsfw_dir", "") or "").strip()
+                out_dir = None
                 if raw_dir:
                     out_dir = Path(raw_dir).expanduser()
+                elif self._fish_on_desktop():
+                    out_dir = self._desktop_dir() / "鱼片"
+                if out_dir is not None:
                     out_dir.mkdir(parents=True, exist_ok=True)
                     import shutil as _sh
                     _sh.copy2(path, out_dir / path.name)
@@ -719,11 +724,37 @@ class SelfiePlugin(Star):
         return f"配图已生成：{path}"
 
     # ------------------------------------------------------------- 鱼片箱
+    @staticmethod
+    def _desktop_dir() -> Path:
+        """真实桌面目录（可能是 OneDrive 重定向）。"""
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+            ) as key:
+                raw, _ = winreg.QueryValueEx(key, "Desktop")
+            p = Path(os.path.expandvars(str(raw)))
+            if p.is_dir():
+                return p
+        except Exception:
+            pass
+        for p in (Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop", Path.home() / "桌面"):
+            if p.is_dir():
+                return p
+        return Path.home()
+
+    def _fish_on_desktop(self) -> bool:
+        return bool(self._cfg("fish_desktop", True))
+
     def _fish_dir(self) -> Path:
         raw = str(self._cfg("nsfw_dir", "") or "").strip()
-        if not raw:
-            return self.data_dir / "鱼片"
-        return Path(raw).expanduser()
+        if raw:
+            return Path(raw).expanduser()
+        if self._fish_on_desktop():
+            return self._desktop_dir() / "鱼片"
+        return self.data_dir / "鱼片"
 
     def _fish_files(self, keyword: str = "") -> list[Path]:
         root = self._fish_dir()
