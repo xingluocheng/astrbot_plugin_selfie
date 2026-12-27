@@ -35,6 +35,12 @@
     "default": "",
     "hint": "生成成人向图片时额外复制一份到这里；留空则只存插件目录。"
   },
+  "fish_desktop": {
+    "description": "★ 鱼片存在桌面上",
+    "type": "bool",
+    "default": true,
+    "hint": "打开时：鱼片读桌面上的「鱼片」文件夹，成人向出的图也复制一份进去（nsfw_dir 填了就以它为准）。关掉后只存在插件数据目录里。"
+  },
   "ref_use": {
     "description": "成人向时先上网找参考图",
     "type": "bool",
